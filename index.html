@@ -74,7 +74,7 @@
     <div class="row big">Score: <span id="score">0</span> • Best: <span id="best">0</span></div>
     <div class="row small">Speed: <span id="speed">0</span>  |  L/R: lanes • Up/Down: bob • Esc: pause</div>
   </div>
-  <div id="titleBadge">PsyRunner v1.0 • client‑side only</div>
+  <div id="titleBadge">PsyRunner v1.1 • client‑side only</div>
   <div id="vignette"></div>
 
   <div id="overlay" class="hidden">
@@ -112,10 +112,7 @@
     const hsl = (h, s, l) => { const c = new THREE.Color(); c.setHSL(h, s, l); return c; };
 
     const SCORES_KEY = 'psyrunner.scores.v1';
-    const loadScores = () => {
-      try { return JSON.parse(localStorage.getItem(SCORES_KEY) || '[]'); }
-      catch { return []; }
-    };
+    const loadScores = () => { try { return JSON.parse(localStorage.getItem(SCORES_KEY) || '[]'); } catch { return []; } };
     const saveScores = (arr) => localStorage.setItem(SCORES_KEY, JSON.stringify(arr));
 
     // UI elements
@@ -126,18 +123,21 @@
     const startRow = document.getElementById('startRow');
     const nameRow = document.getElementById('nameRow');
     const boardEl = document.querySelector('#board tbody');
-
     const nameInput = document.getElementById('nameInput');
-
     const btnStart = document.getElementById('startBtn');
     const btnReset = document.getElementById('resetBtn');
     const btnSave = document.getElementById('saveScoreBtn');
     const btnSkip = document.getElementById('skipBtn');
 
+    // Quick screen flash element for lightning
+    const flashEl = document.createElement('div');
+    Object.assign(flashEl.style, { position:'fixed', inset:'0', zIndex:'6', pointerEvents:'none', background:'#fff', opacity:'0', mixBlendMode:'screen' });
+    document.body.appendChild(flashEl);
+
     // --------- Core THREE setup ---------
     const scene = new THREE.Scene();
     let hue = Math.random();
-    scene.fog = new THREE.FogExp2(hsl(hue, 0.55, 0.35), 0.02);
+    scene.fog = new THREE.FogExp2(hsl(hue, 0.55, 0.35), 0.018);
 
     const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
     camera.position.set(0, 2.4, 7);
@@ -151,143 +151,214 @@
     scene.add(world);
 
     // Lights
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x080820, 1.0);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x080820, 0.9);
     world.add(hemi);
-    const dir = new THREE.DirectionalLight(0xffffff, 0.7);
+    const dir = new THREE.DirectionalLight(0xffffff, 0.65);
     dir.position.set(5, 10, 6);
     world.add(dir);
 
+    // ---------- Sky: neon sun + clouds ----------
+    const sky = new THREE.Group();
+    world.add(sky);
+
+    // Neon sun disk
+    const sun = new THREE.Mesh(
+      new THREE.RingGeometry(2.8, 3.2, 64),
+      new THREE.MeshBasicMaterial({ color: 0xff77aa, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending })
+    );
+    sun.position.set(0, 6.5, -140);
+    sky.add(sun);
+
+    // Vaporwave cloud sprite texture
+    function makeCloudTexture(size=128) {
+      const c = document.createElement('canvas'); c.width = c.height = size; const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(size*0.5, size*0.5, size*0.2, size*0.5, size*0.5, size*0.49);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(size/2, size/2, size/2, 0, Math.PI*2); ctx.fill();
+      const tex = new THREE.CanvasTexture(c); tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; return tex;
+    }
+    const cloudTex = makeCloudTexture(256);
+
+    function makeCloud() {
+      const mat = new THREE.SpriteMaterial({ map: cloudTex, color: new THREE.Color().setHSL(rand(), 0.5, 0.7), transparent: true, opacity: 0.5, depthWrite:false, blending: THREE.AdditiveBlending });
+      const s = new THREE.Sprite(mat);
+      s.scale.setScalar(rand(6, 3));
+      return s;
+    }
+    const cloudsPool = []; const activeClouds = [];
+    const getCloud = () => cloudsPool.pop() || makeCloud();
+    const releaseCloud = (c) => { if(!c) return; c.visible=false; sky.remove(c); cloudsPool.push(c); };
+    let cloudTimer = 0;
+
     // ---------- Starfield / speed lines ----------
-    const STARS = 800;
+    const STARS = 900;
     const starGeo = new THREE.BufferGeometry();
     const starPos = new Float32Array(STARS*3);
-    for (let i=0;i<STARS;i++) {
-      starPos[i*3+0] = rand(-20, 20);
-      starPos[i*3+1] = rand(-8, 10);
-      starPos[i*3+2] = rand(-300, -5);
-    }
+    for (let i=0;i<STARS;i++) { starPos[i*3+0] = rand(-22, 22); starPos[i*3+1] = rand(-8, 12); starPos[i*3+2] = rand(-320, -5); }
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
     const starMat = new THREE.PointsMaterial({ size: 0.06, transparent: true, opacity: 0.9, depthWrite: false });
-    const stars = new THREE.Points(starGeo, starMat);
-    world.add(stars);
+    const stars = new THREE.Points(starGeo, starMat); world.add(stars);
 
-    // ---------- Ground grid (mode7‑ish) ----------
+    // ---------- Distant mountains/pyramids ----------
+    const mountainGeo = new THREE.ConeGeometry(3.0, 7.5, 4);
+    for (let i=0;i<14;i++) {
+      const m = new THREE.Mesh(mountainGeo, new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(rand(), 0.4, 0.35), metalness:.2, roughness:.9 }));
+      m.position.set(rand(45, 22)*(Math.random()<0.5?-1:1), -1.6, rand(-260, -80));
+      m.rotation.y = rand(Math.PI);
+      m.scale.setScalar(rand(1.2, 0.6));
+      world.add(m);
+    }
+
+    // ---------- Ground / road visuals ----------
+    const trackGroup = new THREE.Group();
+    world.add(trackGroup);
+
+    // Road plane
+    const roadWidth = 1.6*5 + 1.6; // lanes + shoulder
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(roadWidth, 400, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0x0c0c18, metalness:0.1, roughness:0.95 })
+    );
+    road.rotation.x = -Math.PI/2; road.position.y = -1.28; road.position.z = -150;
+    trackGroup.add(road);
+
+    // Center dashes
+    const dashMat = new THREE.MeshStandardMaterial({ color: 0xffd4f8, emissive: 0x3a103a, metalness:0.2, roughness:0.5 });
+    const dashes = [];
+    const DASH_COUNT = 80, DASH_SPACING = 6.0;
+    for (let i=0;i<DASH_COUNT;i++) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.02, 2.0), dashMat);
+      dash.position.set(0, -1.18, -i*DASH_SPACING - 8);
+      trackGroup.add(dash); dashes.push(dash);
+    }
+
+    // Guard posts on sides
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x7afcff, emissive: 0x103a3a, metalness:.6, roughness:.2 });
+    const postsL = [], postsR = [];
+    const POST_COUNT = 60, POST_SPACING = 7.0, POST_X = 1.6*0 - (1.6*5/2) - 1.2; // left edge near lane 0
+    const POST_XR = (1.6*(5-1)/2) + 1.2 + 0.8; // right edge
+    for (let i=0;i<POST_COUNT;i++) {
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.6, 0.12), postMat); pL.position.set(-POST_XR, -1.0, -i*POST_SPACING - 10);
+      const pR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.6, 0.12), postMat); pR.position.set( POST_XR, -1.0, -i*POST_SPACING - 10);
+      trackGroup.add(pL, pR); postsL.push(pL); postsR.push(pR);
+    }
+
+    // Subtle ground grid (kept, lighter)
     const grid = new THREE.GridHelper(200, 40, 0x66ffff, 0x66ffff);
-    grid.position.y = -1.25; grid.material.transparent = true; grid.material.opacity = 0.25;
-    world.add(grid);
+    grid.position.y = -1.25; grid.material.transparent = true; grid.material.opacity = 0.14; world.add(grid);
 
     // ---------- Player (ship) ----------
+    const LANES = 5;
+    const LANE_W = 1.8; // widened to ease dodging
+    const LANE_X = (i) => (i - (LANES-1)/2) * LANE_W;
+    const FAR_Z = -220;
+
     const makeShip = () => {
       const g = new THREE.Group();
       const body = new THREE.ConeGeometry(0.35, 1.2, 4);
       const bodyMat = new THREE.MeshStandardMaterial({ color: 0xff66ff, emissive: 0x660066, metalness: .4, roughness: .3 });
-      const nose = new THREE.Mesh(body, bodyMat);
-      nose.rotation.x = Math.PI/2; // point forward
-      g.add(nose);
-
-      const wingGeo = new THREE.BoxGeometry(0.9, 0.05, 0.35);
-      const wingMat = new THREE.MeshStandardMaterial({ color: 0x66ffcc, emissive: 0x003333, metalness: .6, roughness: .2 });
-      const wing = new THREE.Mesh(wingGeo, wingMat); wing.position.set(0, -0.2, -0.05);
-      g.add(wing);
-
-      const tailGeo = new THREE.CylinderGeometry(0.1, 0.2, 0.5, 6);
-      const tail = new THREE.Mesh(tailGeo, new THREE.MeshStandardMaterial({ color: 0x7a5cff, emissive: 0x160a33, metalness:.5, roughness:.3 }));
-      tail.position.set(0, 0.1, 0.55);
-      g.add(tail);
-
-      g.castShadow = true; g.receiveShadow = true;
-      return g;
+      const nose = new THREE.Mesh(body, bodyMat); nose.rotation.x = Math.PI/2; g.add(nose);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.05, 0.35), new THREE.MeshStandardMaterial({ color: 0x66ffcc, emissive: 0x003333, metalness: .6, roughness: .2 })); wing.position.set(0, -0.2, -0.05); g.add(wing);
+      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.2, 0.5, 6), new THREE.MeshStandardMaterial({ color: 0x7a5cff, emissive: 0x160a33, metalness:.5, roughness:.3 })); tail.position.set(0, 0.1, 0.55); g.add(tail);
+      g.castShadow = g.receiveShadow = true; return g;
     };
-    const ship = makeShip();
-    ship.position.set(0, 0.0, 1.3);
-    scene.add(ship);
+    const ship = makeShip(); ship.position.set(0, 0.0, 1.3); scene.add(ship);
 
     // Exhaust glow
-    const exhaustGeo = new THREE.ConeGeometry(0.18, 0.7, 12);
-    const exhaustMat = new THREE.MeshBasicMaterial({ color: 0x00fff0, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending });
-    const exhaust = new THREE.Mesh(exhaustGeo, exhaustMat);
-    exhaust.rotation.x = -Math.PI/2; exhaust.position.set(0, -0.02, 1.1);
-    ship.add(exhaust);
+    const exhaust = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.7, 12), new THREE.MeshBasicMaterial({ color: 0x00fff0, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending }));
+    exhaust.rotation.x = -Math.PI/2; exhaust.position.set(0, -0.02, 1.1); ship.add(exhaust);
 
     // ---------- Obstacles (neon tetra) ----------
-    const LANES = 5;
-    const LANE_W = 1.6; // x distance between lanes
-    const LANE_X = (i) => (i - (LANES-1)/2) * LANE_W;
-    const FAR_Z = -220;
-
     const tetraGeo = new THREE.TetrahedronGeometry(0.7);
-    const obstaclePool = [];
-    const activeObstacles = [];
-
+    const obstaclePool = []; const activeObstacles = [];
     function makeObstacle() {
       const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(Math.random(), 0.9, 0.6), emissive: 0x101010, metalness: .4, roughness: .35 });
-      const m = new THREE.Mesh(tetraGeo, mat);
-      m.rotation.x = Math.PI/2; // point towards player
-      m.castShadow = true; m.receiveShadow = true;
-      return m;
+      const m = new THREE.Mesh(tetraGeo, mat); m.rotation.x = Math.PI/2; m.castShadow = m.receiveShadow = true; return m;
     }
-
     const getObstacle = () => obstaclePool.pop() || makeObstacle();
     const releaseObstacle = (o) => { if (!o) return; o.visible = false; world.remove(o); obstaclePool.push(o); };
 
     let lastSafeLane = Math.floor(LANES/2);
-    let rowSpacing = 9; // world units between rows
+    let rowSpacing = 10.8; // easier: more space between rows early
     let distSinceRow = 0;
 
     function spawnRow() {
-      // pick a safe lane that is within +-1 of the previous safe lane (guarantees a feasible path)
-      const delta = Math.sign(rand() - 0.5); // -1, 0, +1 bias
-      const safeLane = clamp(lastSafeLane + delta, 0, LANES-1);
-      lastSafeLane = safeLane;
+      // pick a safe lane within +-1 of previous
+      const delta = Math.sign(rand() - 0.5);
+      const safeLane = clamp(lastSafeLane + delta, 0, LANES-1); lastSafeLane = safeLane;
 
-      // determine how many obstacles to place (leave at least one lane empty)
       const difficulty = clamp((speed - SPEED_MIN) / (SPEED_MAX - SPEED_MIN), 0, 1);
       const maxBlocks = LANES - 1;
-      const blocks = clamp(2 + Math.floor(difficulty * 2.9), 2, maxBlocks);
+      const blocks = clamp(1 + Math.floor(difficulty * 2.2), 1, maxBlocks); // start with fewer blocked lanes
 
       const blocked = new Set();
       while (blocked.size < blocks) {
         const idx = Math.floor(rand(LANES));
         if (idx === safeLane) continue;
+        if (difficulty < 0.45 && Math.abs(idx - safeLane) === 1) continue; // keep neighbor open early
         blocked.add(idx);
       }
 
       for (let i = 0; i < LANES; i++) {
-        if (!blocked.has(i)) continue; // leave open lanes free
+        if (!blocked.has(i)) continue;
         const o = getObstacle();
-        o.position.set(LANE_X(i), -0.4 + Math.sin(perfTime*2 + i)*0.15, FAR_Z);
+        o.position.set(LANE_X(i), -0.45 + Math.sin(perfTime*2 + i)*0.12, FAR_Z);
         o.rotation.z = rand(Math.PI);
         o.material.color.setHSL(rand(), 0.9, 0.55);
         o.scale.setScalar(0.9 + rand(0.6));
-        o.visible = true;
-        world.add(o);
-        activeObstacles.push(o);
+        o.visible = true; world.add(o); activeObstacles.push(o);
       }
     }
+
+    // ---------- Scenery: palm trees ----------
+    function makePalm() {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 1.6, 8), new THREE.MeshStandardMaterial({ color: 0x8d5a3b, roughness:.8, metalness:.05 }));
+      trunk.position.y = -0.4; g.add(trunk);
+      for (let i=0;i<6;i++) {
+        const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.2, 10), new THREE.MeshStandardMaterial({ color: 0x66ffc8, emissive: 0x033, metalness:.4, roughness:.2 }));
+        leaf.position.y = 0.5; leaf.rotation.z = Math.PI/2.2; leaf.rotation.y = (i/6)*Math.PI*2; g.add(leaf);
+      }
+      return g;
+    }
+    const palmPool = []; const activePalms = [];
+    const getPalm = () => palmPool.pop() || makePalm();
+    const releasePalm = (p) => { if(!p) return; p.visible=false; world.remove(p); palmPool.push(p); };
+    let sceneryTimer = 0;
 
     // ---------- Aliens (fun sky traffic) ----------
     function makeUFO() {
       const g = new THREE.Group();
       const saucer = new THREE.TorusGeometry(0.7, 0.15, 12, 36);
       const saucerMat = new THREE.MeshStandardMaterial({ color: 0xccccff, emissive: 0x222255, metalness:.8, roughness:.2 });
-      const base = new THREE.Mesh(saucer, saucerMat);
-      base.rotation.x = Math.PI/2;
-      g.add(base);
+      const base = new THREE.Mesh(saucer, saucerMat); base.rotation.x = Math.PI/2; g.add(base);
       const dome = new THREE.SphereGeometry(0.35, 24, 16);
       const domeMat = new THREE.MeshStandardMaterial({ color: 0x66ffff, emissive: 0x003333, transparent: true, opacity: 0.7, metalness:.2, roughness:.1 });
-      const d = new THREE.Mesh(dome, domeMat);
-      d.position.y = 0.25; g.add(d);
+      const d = new THREE.Mesh(dome, domeMat); d.position.y = 0.25; g.add(d);
       return g;
     }
-    const ufoPool = [];
-    const activeUFOs = [];
-    const getUFO = () => ufoPool.pop() || makeUFO();
-    const releaseUFO = (u) => { if(!u) return; u.visible = false; world.remove(u); ufoPool.push(u); };
+    const ufoPool = []; const activeUFOs = []; const getUFO = () => ufoPool.pop() || makeUFO();
+    const releaseUFO = (u) => { if(!u) return; u.visible=false; world.remove(u); ufoPool.push(u); };
     let ufoTimer = 0;
+
+    // ---------- Lightning ----------
+    const lightningPool = []; const activeLightning = [];
+    function makeLightning() {
+      const pts = [];
+      const segments = 15; const baseX = rand(18, -18); const z = rand(-160, -80); let x = baseX; let y = 10;
+      for (let i=0;i<segments;i++) { pts.push(x, y, z); x += rand(0.8, -0.8); y -= rand(0.8, 0.3); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      const mat = new THREE.LineBasicMaterial({ color: 0x99e1ff, transparent:true, opacity:1, blending: THREE.AdditiveBlending });
+      const line = new THREE.Line(geo, mat); line.userData.ttl = 0.15; return line;
+    }
+    const getLightning = () => lightningPool.pop() || makeLightning();
+    const releaseLightning = (l) => { if(!l) return; world.remove(l); lightningPool.push(l); };
+    let lightningTimer = rand(5, 9);
+    let flashAlpha = 0;
 
     // ---------- Input ----------
     let targetLane = Math.floor(LANES/2);
-    let lane = targetLane;
     let vertical = 0, verticalTarget = 0; // small bobbing control
     let paused = false;
 
@@ -304,35 +375,31 @@
     window.addEventListener('keyup', onKeyUp);
 
     // --------- Game state ---------
-    let running = false;
-    let gameOver = false;
-    let score = 0;
-    let best = 0;
-    let speed = 36; // units per sec
-    const SPEED_MIN = 34, SPEED_MAX = 120;
-    let perfTime = 0;
-    let lastT = performance.now();
+    let running = false; let gameOver = false;
+    let score = 0; let best = 0;
+    let speed = 30; // units per sec (slower start)
+    const SPEED_MIN = 28, SPEED_MAX = 100;
+    let perfTime = 0; let lastT = performance.now();
 
     function resetGame() {
-      // remove all active world objects
       activeObstacles.forEach(releaseObstacle); activeObstacles.length = 0;
       activeUFOs.forEach(releaseUFO); activeUFOs.length = 0;
+      activePalms.forEach(releasePalm); activePalms.length = 0;
+      activeClouds.forEach(releaseCloud); activeClouds.length = 0;
+      activeLightning.forEach(releaseLightning); activeLightning.length = 0;
 
-      // reset starfield z range
       const p = stars.geometry.attributes.position.array;
-      for (let i=0;i<STARS;i++) p[i*3+2] = rand(-300, -5);
+      for (let i=0;i<STARS;i++) p[i*3+2] = rand(-320, -5);
       stars.geometry.attributes.position.needsUpdate = true;
 
       hue = Math.random();
-      score = 0; speed = 36; distSinceRow = 0; rowSpacing = 9; lastSafeLane = Math.floor(LANES/2);
-      lane = targetLane = Math.floor(LANES/2); ship.position.x = LANE_X(lane);
+      score = 0; speed = 30; distSinceRow = 0; rowSpacing = 10.8; lastSafeLane = Math.floor(LANES/2);
+      targetLane = Math.floor(LANES/2); ship.position.x = LANE_X(targetLane);
       vertical = verticalTarget = 0;
-      ufoTimer = 0; gameOver = false; paused = false;
-      camera.position.set(0, 2.4, 7);
+      sceneryTimer = 0; ufoTimer = 0; cloudTimer = 0; lightningTimer = rand(5, 9); flashAlpha = 0;
+      gameOver = false; paused = false; camera.position.set(0, 2.4, 7);
 
-      updateBoard();
-      hudScore.textContent = '0';
-      hudSpeed.textContent = speed.toFixed(0);
+      updateBoard(); hudScore.textContent = '0'; hudSpeed.textContent = speed.toFixed(0);
       best = (loadScores()[0]?.score) || 0; hudBest.textContent = best;
     }
 
@@ -340,80 +407,39 @@
     function updateBoard() {
       const rows = loadScores().sort((a,b)=> b.score - a.score).slice(0,10);
       boardEl.innerHTML = rows.map((r, i) => `<tr><td>${i+1}</td><td>${r.name}</td><td>${r.score}</td><td>${new Date(r.date).toLocaleDateString()}</td></tr>`).join('') || '<tr><td colspan="4" style="opacity:.7">No scores yet — be the first.</td></tr>';
-      best = rows[0]?.score || 0;
-      hudBest.textContent = best;
+      best = rows[0]?.score || 0; hudBest.textContent = best;
     }
 
-    function showStart() {
-      overlay.classList.remove('hidden');
-      nameRow.style.display = 'none';
-      startRow.style.display = '';
-      updateBoard();
-      nameInput.value = '';
-    }
-    function showGameOver() {
-      overlay.classList.remove('hidden');
-      startRow.style.display = 'none';
-      nameRow.style.display = '';
-      nameInput.focus();
-      updateBoard();
-    }
+    function showStart() { overlay.classList.remove('hidden'); nameRow.style.display = 'none'; startRow.style.display = ''; updateBoard(); nameInput.value = ''; }
+    function showGameOver() { overlay.classList.remove('hidden'); startRow.style.display = 'none'; nameRow.style.display = ''; nameInput.focus(); updateBoard(); }
+    function confirmSaveAndRestart() { const name = (nameInput.value || 'ACE').toUpperCase().slice(0, 12); const arr = loadScores(); arr.push({ name, score, date: Date.now() }); arr.sort((a,b)=> b.score - a.score); saveScores(arr.slice(0, 50)); showStart(); startGame(); }
 
-    function confirmSaveAndRestart() {
-      const name = (nameInput.value || 'ACE').toUpperCase().slice(0, 12);
-      const arr = loadScores();
-      arr.push({ name, score, date: Date.now() });
-      arr.sort((a,b)=> b.score - a.score);
-      saveScores(arr.slice(0, 50));
-      showStart(); // show board briefly, then start
-      startGame();
-    }
-
-    // Buttons
     btnStart?.addEventListener('click', () => startGame());
     btnReset?.addEventListener('click', () => { localStorage.removeItem(SCORES_KEY); updateBoard(); });
     btnSave?.addEventListener('click', confirmSaveAndRestart);
     btnSkip?.addEventListener('click', () => { showStart(); startGame(); });
 
     // --------- Game loop ---------
-    function startGame() {
-      resetGame();
-      overlay.classList.add('hidden');
-      running = true; gameOver = false;
-      lastT = performance.now();
-      requestAnimationFrame(tick);
-    }
-
-    function endGame() {
-      running = false; gameOver = true;
-      showGameOver();
-    }
+    function startGame() { resetGame(); overlay.classList.add('hidden'); running = true; gameOver = false; lastT = performance.now(); requestAnimationFrame(tick); }
+    function endGame() { running = false; gameOver = true; showGameOver(); }
 
     function tick(ts) {
-      if (!running) return;
-      const dt = Math.min(0.033, (ts - lastT) / 1000); // clamp for stability
-      lastT = ts; perfTime += dt;
-
-      if (!paused) update(dt);
-      render(dt);
-      requestAnimationFrame(tick);
+      if (!running) return; const dt = Math.min(0.033, (ts - lastT) / 1000); lastT = ts; perfTime += dt; if (!paused) update(dt); render(dt); requestAnimationFrame(tick);
     }
 
     function update(dt) {
       // Psychedelic background hue drift
       hue = (hue + dt * 0.03) % 1;
       const bgCol = hsl(hue, 0.6, 0.1 + 0.075*Math.sin(perfTime*0.8 + 2));
-      renderer.setClearColor(bgCol, 1);
-      scene.fog.color.copy(hsl((hue+0.04)%1, 0.7, 0.2));
+      renderer.setClearColor(bgCol, 1); scene.fog.color.copy(hsl((hue+0.04)%1, 0.7, 0.2));
 
       // Hills: subtle camera pitch & bob
       const pitch = Math.sin(perfTime * 0.7) * 0.12 + Math.sin(perfTime*0.27)*0.05;
-      camera.rotation.x = -0.2 + pitch;
-      camera.position.y = 2.2 + Math.sin(perfTime*1.1) * 0.25;
+      camera.rotation.x = -0.2 + pitch; camera.position.y = 2.2 + Math.sin(perfTime*1.1) * 0.25;
 
-      // Speed ramp & difficulty tuning
-      speed = clamp(speed + dt * 2.0, SPEED_MIN, SPEED_MAX);
-      rowSpacing = clamp(rowSpacing - dt * 0.25, 6.2, 9); // tighter spacing over time
+      // Speed & difficulty (easier): slower ramp, wider spacing floor
+      speed = clamp(speed + dt * 1.2, SPEED_MIN, SPEED_MAX);
+      rowSpacing = clamp(rowSpacing - dt * 0.18, 7.8, 10.8);
       hudSpeed.textContent = speed.toFixed(0);
 
       // Input - lanes
@@ -423,89 +449,73 @@
       if (keys.has('ArrowDown')) verticalTarget = clamp(verticalTarget - 0.04, -1, 1);
       vertical += (verticalTarget - vertical) * 0.12;
 
-      // Smooth lane interpolation & banking
+      // Smooth lane interpolation & banking (more responsive)
       const targetX = LANE_X(targetLane);
-      ship.position.x += (targetX - ship.position.x) * 0.18;
-      ship.rotation.z = (ship.rotation.z * 0.8) + ((ship.position.x - targetX) * -0.08);
+      ship.position.x += (targetX - ship.position.x) * 0.24;
+      ship.rotation.z = (ship.rotation.z * 0.78) + ((ship.position.x - targetX) * -0.08);
       ship.position.y = 0.05 + vertical * 0.4 + Math.sin(perfTime*6 + ship.position.x)*0.03;
       exhaust.scale.set(1, 1 + Math.sin(perfTime*40)*0.25 + (speed-SPEED_MIN)/90, 1);
 
-      // Move grid to feel like forward motion
-      grid.position.z += dt * speed;
-      if (grid.position.z > 25) grid.position.z = 0;
+      // Move grid / road elements
+      grid.position.z += dt * speed; if (grid.position.z > 25) grid.position.z = 0;
+      for (const d of dashes) { d.position.z += dt * speed; if (d.position.z > 2) d.position.z = FAR_Z; }
+      for (let i=0;i<POST_COUNT;i++) {
+        const pL = postsL[i], pR = postsR[i];
+        pL.position.z += dt*speed; pR.position.z += dt*speed;
+        if (pL.position.z > 2) { pL.position.z = FAR_Z; pR.position.z = FAR_Z; }
+      }
 
       // Stars parallax
       const pos = stars.geometry.attributes.position.array;
-      for (let i=0;i<STARS;i++) {
-        pos[i*3+2] += dt * speed * (0.7 + (i%5)*0.06);
-        if (pos[i*3+2] > 2) {
-          pos[i*3+0] = rand(-20, 20);
-          pos[i*3+1] = rand(-8, 10);
-          pos[i*3+2] = FAR_Z - rand(0, 40);
-        }
-      }
+      for (let i=0;i<STARS;i++) { pos[i*3+2] += dt * speed * (0.7 + (i%5)*0.06); if (pos[i*3+2] > 2) { pos[i*3+0] = rand(-22, 22); pos[i*3+1] = rand(-8, 12); pos[i*3+2] = FAR_Z - rand(0, 40); } }
       stars.geometry.attributes.position.needsUpdate = true;
 
-      // Spawn rows based on distance traveled
-      distSinceRow += speed * dt;
-      while (distSinceRow >= rowSpacing) {
-        spawnRow();
-        distSinceRow -= rowSpacing;
+      // Clouds spawn & move
+      cloudTimer -= dt; if (cloudTimer <= 0) {
+        const c = getCloud(); c.position.set(rand(24, -24), rand(3, 9), rand(-220, -100)); c.userData.vx = rand(0.6, 0.1)*(Math.random()<0.5?-1:1); c.userData.vz = rand(0.6, 0.2); c.visible = true; sky.add(c); activeClouds.push(c); cloudTimer = rand(0.5, 1.2);
       }
+      for (let i = activeClouds.length - 1; i >= 0; i--) { const c = activeClouds[i]; c.position.x += c.userData.vx * dt; c.position.z += c.userData.vz * dt; if (c.position.z > 2 || Math.abs(c.position.x) > 40) { releaseCloud(c); activeClouds.splice(i,1); } }
 
-      // Move obstacles and check collisions
+      // Spawn scenery palms
+      sceneryTimer -= dt; if (sceneryTimer <= 0) {
+        const z = FAR_Z; const offset = rand(2.0, -2.0);
+        const pL = getPalm(); pL.position.set(-POST_XR-0.6+offset, -0.1, z); pL.scale.setScalar(rand(1.1, 0.8)); pL.visible = true; world.add(pL); activePalms.push(pL);
+        const pR = getPalm(); pR.position.set( POST_XR+0.6+offset, -0.1, z-2); pR.scale.setScalar(rand(1.1, 0.8)); pR.visible = true; world.add(pR); activePalms.push(pR);
+        sceneryTimer = rand(0.9, 1.8);
+      }
+      for (let i = activePalms.length - 1; i >= 0; i--) { const p = activePalms[i]; p.position.z += dt*speed; p.rotation.y += dt*0.2; if (p.position.z > 4) { releasePalm(p); activePalms.splice(i,1); } }
+
+      // Spawn rows based on distance traveled
+      distSinceRow += speed * dt; while (distSinceRow >= rowSpacing) { spawnRow(); distSinceRow -= rowSpacing; }
+
+      // Obstacles move & collisions (easier collision window)
       for (let i = activeObstacles.length - 1; i >= 0; i--) {
-        const o = activeObstacles[i];
-        o.position.z += dt * speed;
-        o.rotation.y += dt * 1.4;
-        o.rotation.x += dt * 0.3;
-        if (o.position.z > 8) { // passed camera
-          releaseObstacle(o); activeObstacles.splice(i, 1); continue;
-        }
-        // broad collision: same lane & near z
+        const o = activeObstacles[i]; o.position.z += dt * speed; o.rotation.y += dt * 1.2; o.rotation.x += dt * 0.25;
+        if (o.position.z > 8) { releaseObstacle(o); activeObstacles.splice(i, 1); continue; }
         if (Math.abs(o.position.z - ship.position.z) < 0.9) {
-          if (Math.abs(o.position.x - ship.position.x) < (LANE_W*0.45)) {
-            // collide
-            endGame(); return;
-          }
+          if (Math.abs(o.position.x - ship.position.x) < (LANE_W*0.38)) { endGame(); return; }
         }
       }
 
       // Spawn and move UFOs (scenery)
-      ufoTimer -= dt;
-      if (ufoTimer <= 0) {
-        const u = getUFO();
-        u.position.set(-12, rand(4, 8), rand(-160, -60));
-        u.userData.vx = rand(5, 10);
-        u.userData.w = rand(-1, 1);
-        u.visible = true; world.add(u); activeUFOs.push(u);
-        ufoTimer = rand(2.5, 6.5);
+      ufoTimer -= dt; if (ufoTimer <= 0) { const u = getUFO(); u.position.set(-12, rand(4, 8), rand(-160, -60)); u.userData.vx = rand(5, 9); u.userData.w = rand(-1, 1); u.visible = true; world.add(u); activeUFOs.push(u); ufoTimer = rand(2.5, 6.5); }
+      for (let i = activeUFOs.length - 1; i >= 0; i--) { const u = activeUFOs[i]; u.position.x += u.userData.vx * dt; u.position.z += Math.sin(perfTime + i)*0.2; u.rotation.y += u.userData.w * dt; if (u.position.x > 12) { releaseUFO(u); activeUFOs.splice(i,1); } }
+
+      // Lightning spawn & flash
+      lightningTimer -= dt; if (lightningTimer <= 0) {
+        const bolt = getLightning(); world.add(bolt); activeLightning.push(bolt); dir.intensity = 1.2; hemi.intensity = 1.2; flashAlpha = 0.45; lightningTimer = rand(5, 9);
       }
-      for (let i = activeUFOs.length - 1; i >= 0; i--) {
-        const u = activeUFOs[i];
-        u.position.x += u.userData.vx * dt;
-        u.position.z += Math.sin(perfTime + i)*0.2;
-        u.rotation.y += u.userData.w * dt;
-        if (u.position.x > 12) { releaseUFO(u); activeUFOs.splice(i,1); }
-      }
+      for (let i = activeLightning.length - 1; i >= 0; i--) { const l = activeLightning[i]; l.userData.ttl -= dt; if (l.userData.ttl <= 0) { releaseLightning(l); activeLightning.splice(i,1); dir.intensity = 0.65; hemi.intensity = 0.9; } }
+      if (flashAlpha > 0) { flashAlpha = Math.max(0, flashAlpha - dt*2.5); flashEl.style.opacity = flashAlpha.toFixed(2); }
 
       // Score
-      score += Math.floor(speed * dt * 2);
-      hudScore.textContent = score;
+      score += Math.floor(speed * dt * 2); hudScore.textContent = score;
     }
 
-    function render(dt) {
-      // camera roll follows ship a touch for drama
-      camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, (ship.position.x/8), 0.08);
-      renderer.render(scene, camera);
-    }
+    function render(dt) { camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, (ship.position.x/8), 0.08); renderer.render(scene, camera); }
 
     // --------- Resize ---------
-    function onResize() {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    }
+    function onResize() { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); }
     window.addEventListener('resize', onResize);
 
     // Initialize
