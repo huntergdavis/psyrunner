@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PsyRunner – Surreal Lane‑Runner • Gamepad + Tap Controls</title>
+  <title>PsyRunner – Surreal Lane‑Runner • Music + SFX • Slower Ramp</title>
   <style>
     :root {
       --ui-bg: rgba(10,10,14,0.55);
@@ -15,7 +15,7 @@
       margin: 0; overflow: hidden; background: #000; color: var(--ui-fg);
       font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Inter", "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji";
       -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
-      user-select: none; touch-action: none; /* allow tap controls without browser gestures */
+      user-select: none; touch-action: none; /* enable tap controls without browser gestures */
     }
     #hud {
       position: fixed; top: 10px; left: 12px; z-index: 10; pointer-events: none;
@@ -39,7 +39,7 @@
     }
     #overlay.hidden { display: none; }
     .panel {
-      width: min(92vw, 720px); background: rgba(10,10,20,.6);
+      width: min(92vw, 760px); background: rgba(10,10,20,.6);
       border: 1px solid rgba(255,255,255,.12); border-radius: 20px; padding: 24px 24px 18px;
       box-shadow: 0 20px 60px rgba(0,0,0,.5);
     }
@@ -48,7 +48,7 @@
     p { margin: 6px 0; opacity: .92; }
     .grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
     .controls { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
-    .btnRow { display: flex; gap: 10px; margin-top: 12px; }
+    .btnRow { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
     button, input[type="text"] {
       font: inherit; color: var(--ui-fg); background: rgba(255,255,255,.06);
       border: 1px solid rgba(255,255,255,.18); border-radius: 12px; padding: 10px 14px;
@@ -65,16 +65,19 @@
     #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 5;
       background: radial-gradient(1300px 700px at 50% 45%, rgba(0,0,0,0), rgba(0,0,0,.4)); }
 
-    /* Mobile / status toast */
     #toast { position: fixed; bottom: 10px; right: 12px; background: var(--ui-bg); padding: 8px 10px; border-radius: 12px; font-size: 12px; opacity: .85; z-index: 10; display:none }
+
+    /* Game over stats row */
+    .finalStats { display:flex; gap:10px; flex-wrap:wrap; font-size:14px; opacity:.9; }
+    .finalStats b { color:#cfe6ff; }
   </style>
 </head>
 <body>
   <div id="hud">
     <div class="row big">Score: <span id="score">0</span> • Best: <span id="best">0</span></div>
-    <div class="row small">Speed: <span id="speed">0</span>  |  L/R: lanes • Up/Down: bob • Esc: pause</div>
+    <div class="row small">Speed: <span id="speed">0</span>  |  L/R: lanes • Up/Down: bob • Esc: pause • <b>M</b>: music • <b>S</b>: SFX</div>
   </div>
-  <div id="titleBadge">PsyRunner v1.2 • client‑side only</div>
+  <div id="titleBadge">PsyRunner v1.3 • client‑side only</div>
   <div id="vignette"></div>
 
   <div id="overlay" class="hidden">
@@ -82,23 +85,38 @@
       <h1><span class="accent">PSY</span>RUNNER</h1>
       <div class="grid">
         <p class="controls">
-          Arrow ← → : slide lanes &nbsp;•&nbsp; Arrow ↑ ↓ : bob/tilt<br>
-          <b>New:</b> Tap/click left/right side of the screen to move • Gamepad left stick/D‑pad supported
+          Arrow ← → : slide lanes &nbsp;•&nbsp; Arrow ↑ ↓ : bob/tilt &nbsp;•&nbsp; Avoid the neon triangles.<br>
+          <b>Mobile:</b> tap/click left or right side of the screen to move. <b>Gamepad:</b> left stick / D‑pad.
         </p>
-        <div id="nameRow" style="display:none">
-          <p style="margin-bottom:8px">Enter initials for the high‑scores:</p>
-          <input id="nameInput" type="text" maxlength="12" placeholder="YOUR NAME" />
-          <div class="btnRow">
-            <button class="primary" id="saveScoreBtn">Save score & restart (Enter)</button>
-            <button id="skipBtn">Skip</button>
-          </div>
-        </div>
+
+        <!-- Start Screen -->
         <div id="startRow" style="display:none">
           <div class="btnRow">
             <button class="primary" id="startBtn">Start (Enter)</button>
             <button id="resetBtn">Reset highscores</button>
+            <button id="toggleMusic">Music: Off</button>
+            <button id="toggleSfx">SFX: On</button>
           </div>
         </div>
+
+        <!-- Game Over / Save Score -->
+        <div id="nameRow" style="display:none">
+          <div class="finalStats">
+            <div>Run Score: <b id="finalScore">0</b></div>
+            <div>Best: <b id="finalBest">0</b></div>
+            <div>Time: <b id="finalTime">0:00</b></div>
+          </div>
+          <p style="margin:8px 0 10px">Enter initials for the high‑scores:</p>
+          <input id="nameInput" type="text" maxlength="12" placeholder="YOUR NAME" />
+          <div class="btnRow">
+            <button class="primary" id="saveScoreBtn">Save score & restart (Enter)</button>
+            <button id="skipBtn">Skip</button>
+            <button id="toggleMusic2">Music: Off</button>
+            <button id="toggleSfx2">SFX: On</button>
+          </div>
+        </div>
+
+        <!-- Leaderboard -->
         <div id="boardRow">
           <table id="board"><thead><tr><th>#</th><th>Name</th><th>Score</th><th>Date</th></tr></thead><tbody></tbody></table>
         </div>
@@ -115,18 +133,24 @@
     const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
     const rand = (a=1, b=0) => Math.random() * (a-b) + b;
     const hsl = (h, s, l) => { const c = new THREE.Color(); c.setHSL(h, s, l); return c; };
+    const pad2 = n => n.toString().padStart(2,'0');
 
     const SCORES_KEY = 'psyrunner.scores.v1';
+    const SETTINGS_KEY = 'psyrunner.settings.v1';
     const loadScores = () => { try { return JSON.parse(localStorage.getItem(SCORES_KEY) || '[]'); } catch { return []; } };
     const saveScores = (arr) => localStorage.setItem(SCORES_KEY, JSON.stringify(arr));
+    const loadSettings = () => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{"music":false,"sfx":true}'); } catch { return { music:false, sfx:true }; } };
+    const saveSettings = (s) => localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
 
     // UI elements
     const hudScore = document.getElementById('score');
     const hudBest = document.getElementById('best');
     const hudSpeed = document.getElementById('speed');
+
     const overlay = document.getElementById('overlay');
     const startRow = document.getElementById('startRow');
     const nameRow = document.getElementById('nameRow');
+
     const boardEl = document.querySelector('#board tbody');
     const nameInput = document.getElementById('nameInput');
     const btnStart = document.getElementById('startBtn');
@@ -134,6 +158,16 @@
     const btnSave = document.getElementById('saveScoreBtn');
     const btnSkip = document.getElementById('skipBtn');
     const toastEl = document.getElementById('toast');
+
+    const finalScoreEl = document.getElementById('finalScore');
+    const finalBestEl = document.getElementById('finalBest');
+    const finalTimeEl = document.getElementById('finalTime');
+
+    const btnMusic  = document.getElementById('toggleMusic');
+    const btnSfx    = document.getElementById('toggleSfx');
+    const btnMusic2 = document.getElementById('toggleMusic2');
+    const btnSfx2   = document.getElementById('toggleSfx2');
+
     const showToast = (msg, ms=1400) => {
       if (!toastEl) return;
       toastEl.textContent = msg;
@@ -249,21 +283,20 @@
     // Guard posts on sides
     const postMat = new THREE.MeshStandardMaterial({ color: 0x7afcff, emissive: 0x103a3a, metalness:.6, roughness:.2 });
     const postsL = [], postsR = [];
-    const POST_COUNT = 60, POST_SPACING = 7.0, POST_X = 1.6*0 - (1.6*5/2) - 1.2; // left edge near lane 0
-    const POST_XR = (1.6*(5-1)/2) + 1.2 + 0.8; // right edge
+    const POST_COUNT = 60, POST_SPACING = 7.0, POST_XR = (1.6*(5-1)/2) + 1.2 + 0.8;
     for (let i=0;i<POST_COUNT;i++) {
       const pL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.6, 0.12), postMat); pL.position.set(-POST_XR, -1.0, -i*POST_SPACING - 10);
       const pR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.6, 0.12), postMat); pR.position.set( POST_XR, -1.0, -i*POST_SPACING - 10);
       trackGroup.add(pL, pR); postsL.push(pL); postsR.push(pR);
     }
 
-    // Subtle ground grid (kept, lighter)
+    // Subtle ground grid
     const grid = new THREE.GridHelper(200, 40, 0x66ffff, 0x66ffff);
     grid.position.y = -1.25; grid.material.transparent = true; grid.material.opacity = 0.14; world.add(grid);
 
     // ---------- Player (ship) ----------
     const LANES = 5;
-    const LANE_W = 1.8; // widened to ease dodging
+    const LANE_W = 1.8;
     const LANE_X = (i) => (i - (LANES-1)/2) * LANE_W;
     const FAR_Z = -220;
 
@@ -278,11 +311,10 @@
     };
     const ship = makeShip(); ship.position.set(0, 0.0, 1.3); scene.add(ship);
 
-    // Exhaust glow
     const exhaust = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.7, 12), new THREE.MeshBasicMaterial({ color: 0x00fff0, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending }));
     exhaust.rotation.x = -Math.PI/2; exhaust.position.set(0, -0.02, 1.1); ship.add(exhaust);
 
-    // ---------- Obstacles (neon tetra) ----------
+    // ---------- Obstacles ----------
     const tetraGeo = new THREE.TetrahedronGeometry(0.7);
     const obstaclePool = []; const activeObstacles = [];
     function makeObstacle() {
@@ -293,17 +325,16 @@
     const releaseObstacle = (o) => { if (!o) return; o.visible = false; world.remove(o); obstaclePool.push(o); };
 
     let lastSafeLane = Math.floor(LANES/2);
-    let rowSpacing = 10.8; // easier: more space between rows early
+    let rowSpacing = 11.4; // more forgiving spacing
     let distSinceRow = 0;
 
     function spawnRow() {
-      // pick a safe lane within +-1 of previous
       const delta = Math.sign(rand() - 0.5);
       const safeLane = clamp(lastSafeLane + delta, 0, LANES-1); lastSafeLane = safeLane;
 
       const difficulty = clamp((speed - SPEED_MIN) / (SPEED_MAX - SPEED_MIN), 0, 1);
-      const maxBlocks = LANES - 1;
-      const blocks = clamp(1 + Math.floor(difficulty * 2.2), 1, maxBlocks); // start with fewer blocked lanes
+      const maxBlocks = LANES - 2; // keep ≥2 lanes open more often
+      const blocks = clamp(1 + Math.floor(difficulty * 1.5), 1, maxBlocks);
 
       const blocked = new Set();
       while (blocked.size < blocks) {
@@ -324,7 +355,7 @@
       }
     }
 
-    // ---------- Scenery: palm trees ----------
+    // ---------- Scenery: palms ----------
     function makePalm() {
       const g = new THREE.Group();
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 1.6, 8), new THREE.MeshStandardMaterial({ color: 0x8d5a3b, roughness:.8, metalness:.05 }));
@@ -340,7 +371,7 @@
     const releasePalm = (p) => { if(!p) return; p.visible=false; world.remove(p); palmPool.push(p); };
     let sceneryTimer = 0;
 
-    // ---------- Aliens (fun sky traffic) ----------
+    // ---------- Aliens ----------
     function makeUFO() {
       const g = new THREE.Group();
       const saucer = new THREE.TorusGeometry(0.7, 0.15, 12, 36);
@@ -378,6 +409,8 @@
       if (e.key === 'Escape') { paused = !paused; if (!paused) lastT = performance.now(); }
       if (!running && (e.key === 'Enter')) startGame();
       if (gameOver && e.key === 'Enter') { confirmSaveAndRestart(); }
+      if (e.key === 'm' || e.key === 'M') toggleMusicSetting();
+      if (e.key === 's' || e.key === 'S') toggleSfxSetting();
     };
     const onKeyUp = (e) => keys.delete(e.key);
     window.addEventListener('keydown', onKeyDown, { passive: false });
@@ -385,9 +418,8 @@
 
     // Gamepad (left/right) + hold-to-repeat
     const GP = { dir: 0, nextTime: 0, threshold: 0.35, initialDelay: 0.22, repeat: 0.13 };
-    window.addEventListener('gamepadconnected', (e) => showToast('Gamepad connected'));
+    window.addEventListener('gamepadconnected', () => showToast('Gamepad connected'));
     window.addEventListener('gamepaddisconnected', () => showToast('Gamepad disconnected'));
-
     function updateGamepadInput(nowSec) {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       let dir = 0;
@@ -430,32 +462,29 @@
         TAP.nextTime = nowSec + TAP.repeat;
       }
     }
-
-    // Global listeners (ignore when overlay is up)
     window.addEventListener('mousedown', (e) => { if (overlay.contains(e.target)) return; startTapHold(e.clientX); });
     window.addEventListener('mouseup', stopTapHold);
     window.addEventListener('mouseleave', stopTapHold);
-
     window.addEventListener('touchstart', (e) => {
       if (overlay.contains(e.target)) return;
-      const t = e.changedTouches[0]; if (!t) return;
-      startTapHold(t.clientX); e.preventDefault();
+      const t = e.changedTouches[0]; if (!t) return; startTapHold(t.clientX); e.preventDefault();
     }, { passive:false });
     window.addEventListener('touchend', stopTapHold, { passive:true });
     window.addEventListener('touchcancel', stopTapHold, { passive:true });
 
     // --------- Game state ---------
-    let targetLane = 0;
-    let vertical = 0, verticalTarget = 0; // small bobbing control
+    let targetLane = Math.floor(LANES/2);
+    let vertical = 0, verticalTarget = 0;
     let paused = false, running = false, gameOver = false;
 
     let score = 0; let best = 0;
-    let speed = 30; // units per sec (slower start)
-    const SPEED_MIN = 28, SPEED_MAX = 100;
+    let speed = 26; // gentler start
+    const SPEED_MIN = 26, SPEED_MAX = 88;
     let perfTime = 0; let lastT = performance.now();
+    let runTime = 0; // seconds survived this run
 
-    function stepLeft() { targetLane = clamp(targetLane - 1, 0, LANES-1); }
-    function stepRight(){ targetLane = clamp(targetLane + 1, 0, LANES-1); }
+    function stepLeft()  { targetLane = clamp(targetLane - 1, 0, LANES-1); AUDIO.move(); }
+    function stepRight() { targetLane = clamp(targetLane + 1, 0, LANES-1); AUDIO.move(); }
 
     function resetGame() {
       activeObstacles.forEach(releaseObstacle); activeObstacles.length = 0;
@@ -469,9 +498,9 @@
       stars.geometry.attributes.position.needsUpdate = true;
 
       hue = Math.random();
-      score = 0; speed = 30; distSinceRow = 0; rowSpacing = 10.8; lastSafeLane = Math.floor(LANES/2);
+      score = 0; speed = SPEED_MIN; distSinceRow = 0; rowSpacing = 11.4; lastSafeLane = Math.floor(LANES/2);
       targetLane = Math.floor(LANES/2); ship.position.x = LANE_X(targetLane);
-      vertical = verticalTarget = 0;
+      vertical = verticalTarget = 0; runTime = 0;
       sceneryTimer = 0; ufoTimer = 0; cloudTimer = 0; lightningTimer = rand(5, 9); flashAlpha = 0;
       gameOver = false; paused = false; camera.position.set(0, 2.4, 7);
 
@@ -482,49 +511,247 @@
     // --------- High scores UI ---------
     function updateBoard() {
       const rows = loadScores().sort((a,b)=> b.score - a.score).slice(0,10);
-      boardEl.innerHTML = rows.map((r, i) => `<tr><td>${i+1}</td><td>${r.name}</td><td>${r.score}</td><td>${new Date(r.date).toLocaleDateString()}</td></tr>`).join('') || '<tr><td colspan="4" style="opacity:.7">No scores yet — be the first.</td></tr>';
+      boardEl.innerHTML = rows.map((r, i) =>
+        `<tr><td>${i+1}</td><td>${r.name}</td><td>${r.score}</td><td>${new Date(r.date).toLocaleDateString()}</td></tr>`
+      ).join('') || '<tr><td colspan="4" style="opacity:.7">No scores yet — be the first.</td></tr>';
       best = rows[0]?.score || 0; hudBest.textContent = best;
     }
 
-    function showStart() { overlay.classList.remove('hidden'); nameRow.style.display = 'none'; startRow.style.display = ''; updateBoard(); nameInput.value = ''; }
-    function showGameOver() { overlay.classList.remove('hidden'); startRow.style.display = 'none'; nameRow.style.display = ''; nameInput.focus(); updateBoard(); }
-    function confirmSaveAndRestart() { const name = (nameInput.value || 'ACE').toUpperCase().slice(0, 12); const arr = loadScores(); arr.push({ name, score, date: Date.now() }); arr.sort((a,b)=> b.score - a.score); saveScores(arr.slice(0, 50)); showStart(); startGame(); }
+    function mmss(secs){ const m = Math.floor(secs/60), s = Math.floor(secs%60); return `${m}:${pad2(s)}`; }
+
+    function showStart() {
+      overlay.classList.remove('hidden');
+      nameRow.style.display = 'none';
+      startRow.style.display = '';
+      nameInput.value = '';
+      updateAudioButtons();
+      updateBoard();
+    }
+    function showGameOver() {
+      overlay.classList.remove('hidden');
+      startRow.style.display = 'none';
+      nameRow.style.display = '';
+      updateBoard();
+      nameInput.focus();
+
+      finalScoreEl.textContent = score;
+      finalBestEl.textContent = best;
+      finalTimeEl.textContent = mmss(runTime);
+      updateAudioButtons(); // show correct labels on the game-over screen too
+    }
+
+    function confirmSaveAndRestart() {
+      const name = (nameInput.value || 'ACE').toUpperCase().slice(0, 12);
+      const arr = loadScores(); arr.push({ name, score, date: Date.now() });
+      arr.sort((a,b)=> b.score - a.score); saveScores(arr.slice(0, 50));
+      showStart(); startGame();
+    }
 
     btnStart?.addEventListener('click', () => startGame());
     btnReset?.addEventListener('click', () => { localStorage.removeItem(SCORES_KEY); updateBoard(); });
     btnSave?.addEventListener('click', confirmSaveAndRestart);
     btnSkip?.addEventListener('click', () => { showStart(); startGame(); });
 
+    // --------- Audio (simple synthwave pad + blips) ---------
+    const AUDIO = {
+      ctx: null, master: null, sfxGain: null, musicGain: null,
+      musicTimer: null, padOsc: null, bassOsc: null, padGain: null, bassGain: null, lp: null,
+      settings: loadSettings(), lastMoveAt: 0,
+
+      init() {
+        if (this.ctx) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        try {
+          this.ctx = new AC();
+          this.master = this.ctx.createGain(); this.master.gain.value = 0.9; this.master.connect(this.ctx.destination);
+          this.sfxGain = this.ctx.createGain(); this.sfxGain.gain.value = this.settings.sfx ? 0.8 : 0.0; this.sfxGain.connect(this.master);
+          this.musicGain = this.ctx.createGain(); this.musicGain.gain.value = this.settings.music ? 0.22 : 0.0; this.musicGain.connect(this.master);
+        } catch(e){ console.warn('Audio init failed', e); }
+      },
+      async resume(){ try{ await this.ctx?.resume?.(); }catch{} },
+
+      updateGains(){
+        if (!this.ctx) return;
+        this.sfxGain.gain.setTargetAtTime(this.settings.sfx ? 0.8 : 0.0, this.ctx.currentTime, 0.02);
+        this.musicGain.gain.setTargetAtTime(this.settings.music ? 0.22 : 0.0, this.ctx.currentTime, 0.05);
+        saveSettings(this.settings);
+      },
+
+      move(){
+        const now = performance.now();
+        if (now - this.lastMoveAt < 90) return; // throttle blips
+        this.lastMoveAt = now;
+        if (!this.ctx || !this.settings.sfx) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(660, t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.08, t+0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t+0.10);
+        osc.connect(g).connect(this.sfxGain);
+        osc.start(t); osc.stop(t+0.12);
+      },
+
+      crash(){
+        if (!this.ctx || !this.settings.sfx) return;
+        const t = this.ctx.currentTime;
+        const o1 = this.ctx.createOscillator(), o2 = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o1.type='sawtooth'; o2.type='square';
+        o1.frequency.setValueAtTime(220, t); o2.frequency.setValueAtTime(180, t);
+        o1.frequency.exponentialRampToValueAtTime(80, t+0.35);
+        o2.frequency.exponentialRampToValueAtTime(60, t+0.35);
+        g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t+0.36);
+        o1.connect(g); o2.connect(g); g.connect(this.sfxGain);
+        o1.start(t); o2.start(t); o1.stop(t+0.4); o2.stop(t+0.4);
+      },
+
+      startMusic(){
+        if (!this.ctx) return;
+        if (this.padOsc) return; // already playing
+        const t0 = this.ctx.currentTime;
+
+        // Simple pad + bass through a gentle lowpass
+        this.lp = this.ctx.createBiquadFilter(); this.lp.type='lowpass'; this.lp.frequency.value=1500; this.lp.Q.value=0.6;
+        this.padGain = this.ctx.createGain(); this.padGain.gain.value = 0.0;
+        this.bassGain = this.ctx.createGain(); this.bassGain.gain.value = 0.0;
+
+        // Pad (detuned saws)
+        const p1 = this.ctx.createOscillator(), p2 = this.ctx.createOscillator();
+        p1.type='sawtooth'; p2.type='sawtooth';
+        p1.detune.value = -7; p2.detune.value = +7;
+        p1.connect(this.padGain); p2.connect(this.padGain);
+        this.padGain.connect(this.lp); this.lp.connect(this.musicGain);
+        p1.start(t0); p2.start(t0);
+        this.padOsc = [p1,p2];
+
+        // Bass
+        const b = this.ctx.createOscillator(); b.type='triangle';
+        b.connect(this.bassGain); this.bassGain.connect(this.musicGain);
+        b.start(t0); this.bassOsc = b;
+
+        // Fade in
+        this.padGain.gain.linearRampToValueAtTime(0.16, t0+1.0);
+        this.bassGain.gain.linearRampToValueAtTime(0.12, t0+1.0);
+
+        // Sequence: Am — F — C — G (A minor)
+        const TEMPO = 86; const beat = 60 / TEMPO; // seconds per beat
+        const roots = [220.00, 174.61, 130.81, 196.00]; // A2, F2, C3?, G2 (Hz)
+        const padRatios = [1, 5/4, 3/2]; // 1, major 3rd (color), fifth
+        let step = 0;
+
+        const applyChord = (root, t) => {
+          // Pad chord frequencies
+          const [o1,o2] = this.padOsc;
+          const f = root; const f3 = root*padRatios[1]; const f5 = root*padRatios[2];
+          o1.frequency.setTargetAtTime(f, t, 0.05);
+          o2.frequency.setTargetAtTime(f5, t, 0.05);
+          // Bass root, slight pluck on each bar
+          this.bassOsc.frequency.setTargetAtTime(root, t, 0.02);
+          this.bassGain.gain.cancelScheduledValues(t);
+          this.bassGain.gain.setValueAtTime(0.08, t);
+          this.bassGain.gain.exponentialRampToValueAtTime(0.04, t + beat*0.5);
+        };
+
+        const tick = () => {
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const barLen = beat * 4;
+          applyChord(roots[step % roots.length], now);
+          // gentle pad filter sway
+          const targetF = 1000 + Math.sin(performance.now()/1000)*500;
+          this.lp.frequency.setTargetAtTime(targetF, now, 0.3);
+          step++;
+        };
+
+        tick(); // first chord now
+        this.musicTimer = setInterval(tick, beat*4000); // each bar (4 beats)
+      },
+
+      stopMusic(){
+        if (!this.ctx) return;
+        if (this.musicTimer){ clearInterval(this.musicTimer); this.musicTimer=null; }
+        if (this.padOsc){
+          const t=this.ctx.currentTime+0.05;
+          this.padGain?.gain?.linearRampToValueAtTime(0.0, t+0.3);
+          this.bassGain?.gain?.linearRampToValueAtTime(0.0, t+0.3);
+          setTimeout(()=>{
+            this.padOsc?.forEach(o=>{ try{o.stop(); o.disconnect();}catch{} });
+            this.bassOsc?.stop?.(); this.bassOsc?.disconnect?.();
+            this.padOsc=null; this.bassOsc=null;
+            try{ this.lp?.disconnect?.(); }catch{}
+            this.lp=null; this.padGain=null; this.bassGain=null;
+          }, 500);
+        }
+      }
+    };
+
+    function updateAudioButtons(){
+      const s = AUDIO.settings || { music:false, sfx:true };
+      const setLabel = (btn, on, name) => { if(btn) btn.textContent = `${name}: ${on?'On':'Off'}`; };
+      setLabel(btnMusic,  s.music, 'Music');
+      setLabel(btnSfx,    s.sfx,   'SFX');
+      setLabel(btnMusic2, s.music, 'Music');
+      setLabel(btnSfx2,   s.sfx,   'SFX');
+    }
+    function toggleMusicSetting(){
+      AUDIO.init(); AUDIO.resume();
+      AUDIO.settings.music = !AUDIO.settings.music;
+      if (AUDIO.settings.music) AUDIO.startMusic(); else AUDIO.stopMusic();
+      AUDIO.updateGains(); updateAudioButtons();
+    }
+    function toggleSfxSetting(){
+      AUDIO.init(); AUDIO.resume();
+      AUDIO.settings.sfx = !AUDIO.settings.sfx;
+      AUDIO.updateGains(); updateAudioButtons();
+    }
+    btnMusic?.addEventListener('click', toggleMusicSetting);
+    btnSfx?.addEventListener('click', toggleSfxSetting);
+    btnMusic2?.addEventListener('click', toggleMusicSetting);
+    btnSfx2?.addEventListener('click', toggleSfxSetting);
+
     // --------- Game loop ---------
     function startGame() {
-      resetGame(); overlay.classList.add('hidden'); running = true; gameOver = false;
-      lastT = performance.now(); showToast('Tap left/right • Gamepad supported', 1800);
+      resetGame();
+      overlay.classList.add('hidden'); running = true; gameOver = false;
+      lastT = performance.now();
+
+      AUDIO.init(); AUDIO.resume();
+      if (AUDIO.settings.music) AUDIO.startMusic(); else AUDIO.stopMusic();
+      AUDIO.updateGains();
+
       requestAnimationFrame(tick);
     }
-    function endGame() { running = false; gameOver = true; showGameOver(); }
+    function endGame() {
+      running = false; gameOver = true;
+      AUDIO.crash();
+      showGameOver();
+    }
 
     function tick(ts) {
       if (!running) return;
       const dt = Math.min(0.033, (ts - lastT) / 1000);
       lastT = ts; perfTime += dt;
-      if (!paused) update(dt);
+      if (!paused) { runTime += dt; update(dt); }
       render(dt);
       requestAnimationFrame(tick);
     }
 
     function update(dt) {
-      // Psychedelic background hue drift
+      // Background hue drift
       hue = (hue + dt * 0.03) % 1;
       const bgCol = hsl(hue, 0.6, 0.1 + 0.075*Math.sin(perfTime*0.8 + 2));
       renderer.setClearColor(bgCol, 1); scene.fog.color.copy(hsl((hue+0.04)%1, 0.7, 0.2));
 
-      // Hills: subtle camera pitch & bob
+      // Camera pitch & bob
       const pitch = Math.sin(perfTime * 0.7) * 0.12 + Math.sin(perfTime*0.27)*0.05;
       camera.rotation.x = -0.2 + pitch; camera.position.y = 2.2 + Math.sin(perfTime*1.1) * 0.25;
 
-      // Speed & difficulty (easier): slower ramp, wider spacing floor
-      speed = clamp(speed + dt * 1.2, SPEED_MIN, SPEED_MAX);
-      rowSpacing = clamp(rowSpacing - dt * 0.18, 7.8, 10.8);
+      // Difficulty ramp — slower
+      speed = clamp(speed + dt * 0.45, SPEED_MIN, SPEED_MAX);
+      rowSpacing = clamp(rowSpacing - dt * 0.06, 9.6, 12.0);
       hudSpeed.textContent = speed.toFixed(0);
 
       // Keyboard input
@@ -539,7 +766,7 @@
 
       vertical += (verticalTarget - vertical) * 0.12;
 
-      // Smooth lane interpolation & banking (more responsive)
+      // Smooth lane interpolation & banking
       const targetX = LANE_X(targetLane);
       ship.position.x += (targetX - ship.position.x) * 0.24;
       ship.rotation.z = (ship.rotation.z * 0.78) + ((ship.position.x - targetX) * -0.08);
@@ -562,9 +789,16 @@
 
       // Clouds spawn & move
       cloudTimer -= dt; if (cloudTimer <= 0) {
-        const c = getCloud(); c.position.set(rand(24, -24), rand(3, 9), rand(-220, -100)); c.userData.vx = rand(0.6, 0.1)*(Math.random()<0.5?-1:1); c.userData.vz = rand(0.6, 0.2); c.visible = true; sky.add(c); activeClouds.push(c); cloudTimer = rand(0.5, 1.2);
+        const c = getCloud(); c.position.set(rand(24, -24), rand(3, 9), rand(-220, -100));
+        c.userData.vx = rand(0.6, 0.1)*(Math.random()<0.5?-1:1); c.userData.vz = rand(0.6, 0.2);
+        c.visible = true; sky.add(c); activeClouds.push(c);
+        cloudTimer = rand(0.6, 1.4);
       }
-      for (let i = activeClouds.length - 1; i >= 0; i--) { const c = activeClouds[i]; c.position.x += c.userData.vx * dt; c.position.z += c.userData.vz * dt; if (c.position.z > 2 || Math.abs(c.position.x) > 40) { releaseCloud(c); activeClouds.splice(i,1); } }
+      for (let i = activeClouds.length - 1; i >= 0; i--) {
+        const c = activeClouds[i];
+        c.position.x += c.userData.vx * dt; c.position.z += c.userData.vz * dt;
+        if (c.position.z > 2 || Math.abs(c.position.x) > 40) { releaseCloud(c); activeClouds.splice(i,1); }
+      }
 
       // Spawn scenery palms
       sceneryTimer -= dt; if (sceneryTimer <= 0) {
@@ -573,12 +807,15 @@
         const pR = getPalm(); pR.position.set( POST_XR+0.6+offset, -0.1, z-2); pR.scale.setScalar(rand(1.1, 0.8)); pR.visible = true; world.add(pR); activePalms.push(pR);
         sceneryTimer = rand(0.9, 1.8);
       }
-      for (let i = activePalms.length - 1; i >= 0; i--) { const p = activePalms[i]; p.position.z += dt*speed; p.rotation.y += dt*0.2; if (p.position.z > 4) { releasePalm(p); activePalms.splice(i,1); } }
+      for (let i = activePalms.length - 1; i >= 0; i--) {
+        const p = activePalms[i]; p.position.z += dt*speed; p.rotation.y += dt*0.2;
+        if (p.position.z > 4) { releasePalm(p); activePalms.splice(i,1); }
+      }
 
-      // Spawn rows based on distance traveled
+      // Spawn rows by distance traveled
       distSinceRow += speed * dt; while (distSinceRow >= rowSpacing) { spawnRow(); distSinceRow -= rowSpacing; }
 
-      // Obstacles move & collisions (easier collision window)
+      // Obstacles move & collisions
       for (let i = activeObstacles.length - 1; i >= 0; i--) {
         const o = activeObstacles[i]; o.position.z += dt * speed; o.rotation.y += dt * 1.2; o.rotation.x += dt * 0.25;
         if (o.position.z > 8) { releaseObstacle(o); activeObstacles.splice(i, 1); continue; }
@@ -587,29 +824,47 @@
         }
       }
 
-      // Spawn and move UFOs (scenery)
-      ufoTimer -= dt; if (ufoTimer <= 0) { const u = getUFO(); u.position.set(-12, rand(4, 8), rand(-160, -60)); u.userData.vx = rand(5, 9); u.userData.w = rand(-1, 1); u.visible = true; world.add(u); activeUFOs.push(u); ufoTimer = rand(2.5, 6.5); }
-      for (let i = activeUFOs.length - 1; i >= 0; i--) { const u = activeUFOs[i]; u.position.x += u.userData.vx * dt; u.position.z += Math.sin(perfTime + i)*0.2; u.rotation.y += u.userData.w * dt; if (u.position.x > 12) { releaseUFO(u); activeUFOs.splice(i,1); } }
+      // UFOs
+      ufoTimer -= dt; if (ufoTimer <= 0) {
+        const u = getUFO(); u.position.set(-12, rand(4, 8), rand(-160, -60)); u.userData.vx = rand(5, 9); u.userData.w = rand(-1, 1);
+        u.visible = true; world.add(u); activeUFOs.push(u); ufoTimer = rand(2.5, 6.5);
+      }
+      for (let i = activeUFOs.length - 1; i >= 0; i--) {
+        const u = activeUFOs[i]; u.position.x += u.userData.vx * dt; u.position.z += Math.sin(perfTime + i)*0.2; u.rotation.y += u.userData.w * dt;
+        if (u.position.x > 12) { releaseUFO(u); activeUFOs.splice(i,1); }
+      }
 
-      // Lightning spawn & flash
+      // Lightning
       lightningTimer -= dt; if (lightningTimer <= 0) {
         const bolt = getLightning(); world.add(bolt); activeLightning.push(bolt); dir.intensity = 1.2; hemi.intensity = 1.2; flashAlpha = 0.45; lightningTimer = rand(5, 9);
       }
-      for (let i = activeLightning.length - 1; i >= 0; i--) { const l = activeLightning[i]; l.userData.ttl -= dt; if (l.userData.ttl <= 0) { releaseLightning(l); activeLightning.splice(i,1); dir.intensity = 0.65; hemi.intensity = 0.9; } }
+      for (let i = activeLightning.length - 1; i >= 0; i--) {
+        const l = activeLightning[i]; l.userData.ttl -= dt;
+        if (l.userData.ttl <= 0) { releaseLightning(l); activeLightning.splice(i,1); dir.intensity = 0.65; hemi.intensity = 0.9; }
+      }
       if (flashAlpha > 0) { flashAlpha = Math.max(0, flashAlpha - dt*2.5); flashEl.style.opacity = flashAlpha.toFixed(2); }
 
       // Score
       score += Math.floor(speed * dt * 2); hudScore.textContent = score;
     }
 
-    function render(dt) { camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, (ship.position.x/8), 0.08); renderer.render(scene, camera); }
+    function render(dt) {
+      camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, (ship.position.x/8), 0.08);
+      renderer.render(scene, camera);
+    }
 
     // --------- Resize ---------
     function onResize() { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); }
     window.addEventListener('resize', onResize);
 
     // Initialize
-    updateBoard(); showStart();
+    function initUI(){
+      updateBoard(); showStart();
+      updateAudioButtons();
+    }
+
+    // Boot
+    initUI();
   })();
   </script>
 </body>
