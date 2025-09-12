@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PsyRunner – Surreal Lane‑Runner</title>
+  <title>PsyRunner – Surreal Lane‑Runner • Gamepad + Tap Controls</title>
   <style>
     :root {
       --ui-bg: rgba(10,10,14,0.55);
@@ -15,7 +15,7 @@
       margin: 0; overflow: hidden; background: #000; color: var(--ui-fg);
       font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Inter", "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji";
       -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
-      user-select: none;
+      user-select: none; touch-action: none; /* allow tap controls without browser gestures */
     }
     #hud {
       position: fixed; top: 10px; left: 12px; z-index: 10; pointer-events: none;
@@ -65,8 +65,8 @@
     #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 5;
       background: radial-gradient(1300px 700px at 50% 45%, rgba(0,0,0,0), rgba(0,0,0,.4)); }
 
-    /* Mobile note */
-    #toast { position: fixed; bottom: 10px; right: 12px; background: var(--ui-bg); padding: 8px 10px; border-radius: 12px; font-size: 12px; opacity: .85; z-index: 10; }
+    /* Mobile / status toast */
+    #toast { position: fixed; bottom: 10px; right: 12px; background: var(--ui-bg); padding: 8px 10px; border-radius: 12px; font-size: 12px; opacity: .85; z-index: 10; display:none }
   </style>
 </head>
 <body>
@@ -74,14 +74,17 @@
     <div class="row big">Score: <span id="score">0</span> • Best: <span id="best">0</span></div>
     <div class="row small">Speed: <span id="speed">0</span>  |  L/R: lanes • Up/Down: bob • Esc: pause</div>
   </div>
-  <div id="titleBadge">PsyRunner v1.1 • client‑side only</div>
+  <div id="titleBadge">PsyRunner v1.2 • client‑side only</div>
   <div id="vignette"></div>
 
   <div id="overlay" class="hidden">
     <div class="panel" id="panel">
       <h1><span class="accent">PSY</span>RUNNER</h1>
       <div class="grid">
-        <p class="controls">Arrow ← → : slide lanes &nbsp;•&nbsp; Arrow ↑ ↓ : bob/tilt &nbsp;•&nbsp; Avoid the neon triangles. There’s always a path.</p>
+        <p class="controls">
+          Arrow ← → : slide lanes &nbsp;•&nbsp; Arrow ↑ ↓ : bob/tilt<br>
+          <b>New:</b> Tap/click left/right side of the screen to move • Gamepad left stick/D‑pad supported
+        </p>
         <div id="nameRow" style="display:none">
           <p style="margin-bottom:8px">Enter initials for the high‑scores:</p>
           <input id="nameInput" type="text" maxlength="12" placeholder="YOUR NAME" />
@@ -102,6 +105,8 @@
       </div>
     </div>
   </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/three@0.158.0/build/three.min.js"></script>
   <script>
@@ -128,6 +133,14 @@
     const btnReset = document.getElementById('resetBtn');
     const btnSave = document.getElementById('saveScoreBtn');
     const btnSkip = document.getElementById('skipBtn');
+    const toastEl = document.getElementById('toast');
+    const showToast = (msg, ms=1400) => {
+      if (!toastEl) return;
+      toastEl.textContent = msg;
+      toastEl.style.display = 'block';
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(()=> toastEl.style.display='none', ms);
+    };
 
     // Quick screen flash element for lightning
     const flashEl = document.createElement('div');
@@ -358,10 +371,6 @@
     let flashAlpha = 0;
 
     // ---------- Input ----------
-    let targetLane = Math.floor(LANES/2);
-    let vertical = 0, verticalTarget = 0; // small bobbing control
-    let paused = false;
-
     const keys = new Set();
     const onKeyDown = (e) => {
       if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," "].includes(e.key)) e.preventDefault();
@@ -374,12 +383,79 @@
     window.addEventListener('keydown', onKeyDown, { passive: false });
     window.addEventListener('keyup', onKeyUp);
 
+    // Gamepad (left/right) + hold-to-repeat
+    const GP = { dir: 0, nextTime: 0, threshold: 0.35, initialDelay: 0.22, repeat: 0.13 };
+    window.addEventListener('gamepadconnected', (e) => showToast('Gamepad connected'));
+    window.addEventListener('gamepaddisconnected', () => showToast('Gamepad disconnected'));
+
+    function updateGamepadInput(nowSec) {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      let dir = 0;
+      for (const p of pads) {
+        if (!p || !p.connected) continue;
+        const ax = (p.axes && p.axes.length) ? p.axes[0] : 0; // left stick X
+        if (ax < -GP.threshold) dir = -1;
+        else if (ax > GP.threshold) dir = 1;
+        if (p.buttons && p.buttons.length) {
+          if (p.buttons[14]?.pressed) dir = -1; // d-pad left
+          if (p.buttons[15]?.pressed) dir = 1;  // d-pad right
+        }
+        if (dir) break;
+      }
+      if (dir !== 0) {
+        if (GP.dir !== dir || nowSec >= GP.nextTime) {
+          dir < 0 ? stepLeft() : stepRight();
+          GP.nextTime = nowSec + (GP.dir === dir ? GP.repeat : GP.initialDelay);
+          GP.dir = dir;
+        }
+      } else {
+        GP.dir = 0; GP.nextTime = 0;
+      }
+    }
+
+    // Tap/Click left/right (with auto-repeat while holding)
+    const TAP = { active:false, dir:0, nextTime:0, initialDelay:0.25, repeat:0.14 };
+    function canControl() { return running && !paused && overlay.classList.contains('hidden'); }
+    function startTapHold(clientX) {
+      if (!canControl()) return;
+      const dir = (clientX < window.innerWidth * 0.5) ? -1 : 1;
+      if (dir < 0) stepLeft(); else stepRight();
+      TAP.active = true; TAP.dir = dir; TAP.nextTime = perfTime + TAP.initialDelay;
+    }
+    function stopTapHold() { TAP.active = false; }
+    function updateTapRepeat(nowSec) {
+      if (!TAP.active) return;
+      if (nowSec >= TAP.nextTime) {
+        TAP.dir < 0 ? stepLeft() : stepRight();
+        TAP.nextTime = nowSec + TAP.repeat;
+      }
+    }
+
+    // Global listeners (ignore when overlay is up)
+    window.addEventListener('mousedown', (e) => { if (overlay.contains(e.target)) return; startTapHold(e.clientX); });
+    window.addEventListener('mouseup', stopTapHold);
+    window.addEventListener('mouseleave', stopTapHold);
+
+    window.addEventListener('touchstart', (e) => {
+      if (overlay.contains(e.target)) return;
+      const t = e.changedTouches[0]; if (!t) return;
+      startTapHold(t.clientX); e.preventDefault();
+    }, { passive:false });
+    window.addEventListener('touchend', stopTapHold, { passive:true });
+    window.addEventListener('touchcancel', stopTapHold, { passive:true });
+
     // --------- Game state ---------
-    let running = false; let gameOver = false;
+    let targetLane = 0;
+    let vertical = 0, verticalTarget = 0; // small bobbing control
+    let paused = false, running = false, gameOver = false;
+
     let score = 0; let best = 0;
     let speed = 30; // units per sec (slower start)
     const SPEED_MIN = 28, SPEED_MAX = 100;
     let perfTime = 0; let lastT = performance.now();
+
+    function stepLeft() { targetLane = clamp(targetLane - 1, 0, LANES-1); }
+    function stepRight(){ targetLane = clamp(targetLane + 1, 0, LANES-1); }
 
     function resetGame() {
       activeObstacles.forEach(releaseObstacle); activeObstacles.length = 0;
@@ -420,11 +496,20 @@
     btnSkip?.addEventListener('click', () => { showStart(); startGame(); });
 
     // --------- Game loop ---------
-    function startGame() { resetGame(); overlay.classList.add('hidden'); running = true; gameOver = false; lastT = performance.now(); requestAnimationFrame(tick); }
+    function startGame() {
+      resetGame(); overlay.classList.add('hidden'); running = true; gameOver = false;
+      lastT = performance.now(); showToast('Tap left/right • Gamepad supported', 1800);
+      requestAnimationFrame(tick);
+    }
     function endGame() { running = false; gameOver = true; showGameOver(); }
 
     function tick(ts) {
-      if (!running) return; const dt = Math.min(0.033, (ts - lastT) / 1000); lastT = ts; perfTime += dt; if (!paused) update(dt); render(dt); requestAnimationFrame(tick);
+      if (!running) return;
+      const dt = Math.min(0.033, (ts - lastT) / 1000);
+      lastT = ts; perfTime += dt;
+      if (!paused) update(dt);
+      render(dt);
+      requestAnimationFrame(tick);
     }
 
     function update(dt) {
@@ -442,11 +527,16 @@
       rowSpacing = clamp(rowSpacing - dt * 0.18, 7.8, 10.8);
       hudSpeed.textContent = speed.toFixed(0);
 
-      // Input - lanes
-      if (keys.has('ArrowLeft')) targetLane = clamp(targetLane - 1, 0, LANES-1), keys.delete('ArrowLeft');
-      if (keys.has('ArrowRight')) targetLane = clamp(targetLane + 1, 0, LANES-1), keys.delete('ArrowRight');
+      // Keyboard input
+      if (keys.has('ArrowLeft')) { stepLeft(); keys.delete('ArrowLeft'); }
+      if (keys.has('ArrowRight')) { stepRight(); keys.delete('ArrowRight'); }
       if (keys.has('ArrowUp')) verticalTarget = clamp(verticalTarget + 0.04, -1, 1);
       if (keys.has('ArrowDown')) verticalTarget = clamp(verticalTarget - 0.04, -1, 1);
+
+      // Gamepad + tap repeat
+      updateGamepadInput(perfTime);
+      updateTapRepeat(perfTime);
+
       vertical += (verticalTarget - vertical) * 0.12;
 
       // Smooth lane interpolation & banking (more responsive)
